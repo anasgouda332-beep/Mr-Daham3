@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Aradeek Global — Cinematic + AI + Roads + Narrator</title>
+
+    <!-- Cesium 1.114 + Turf -->
+    <script src="https://cesium.com/downloads/cesiumjs/releases/1.114/Build/Cesium/Cesium.js"></script>
+    <link
+      href="https://cesium.com/downloads/cesiumjs/releases/1.114/Build/Cesium/Widgets/widgets.css"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+
+    <style>
+      :root {
+        --accent: #00ff85;
+        --bg: #06060a;
+        --panel-bg: rgba(255, 255, 255, 0.06);
+        --glass: rgba(255, 255, 255, 0.03);
+      }
+      html,
+      body,
+      #cesiumContainer {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        font-family: "Tajawal", system-ui, sans-serif;
+        color: #e9fff1;
+      }
+      .topbar {
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 9999;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        background: var(--panel-bg);
+        padding: 8px 12px;
+        border-radius: 12px;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+      }
+      .topbar input {
+        background: transparent;
+        border: 0;
+        outline: 0;
+        color: #eafff0;
+        padding: 8px;
+        width: 220px;
+        font-size: 15px;
+      }
+      .topbar button {
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        color: #eafff0;
+        padding: 8px 10px;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      .side {
+        position: absolute;
+        right: 14px;
+        top: 12px;
+        width: 360px;
+        max-height: 78vh;
+        overflow: auto;
+        background: var(--glass);
+        border-radius: 12px;
+        padding: 12px;
+        z-index: 9998;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+      }
+      .side h3 {
+        margin: 0 0 8px 0;
+        font-size: 18px;
+        color: #fff;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 8px;
+        color: #cfeee0;
+      }
+      .control-row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .pill {
+        background: rgba(0, 0, 0, 0.45);
+        border-radius: 10px;
+        padding: 8px 10px;
+        border: 1px solid rgba(255, 255, 255, 0.04);
+        color: #dfffe8;
+        cursor: pointer;
+      }
+      #centerOverlay {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%) scale(0.95);
+        z-index: 9997;
+        text-align: center;
+        color: #fff;
+        pointer-events: none;
+        opacity: 0;
+        transition: all 0.35s;
+      }
+      #centerOverlay.show {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+      }
+      #centerOverlay .big {
+        font-size: 86px;
+        font-weight: 900;
+        background: linear-gradient(135deg, var(--accent), #00d4ff);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      #centerOverlay .name {
+        font-size: 20px;
+        margin-top: 8px;
+        color: #d6fbe9;
+      }
+      #aiChat {
+        position: absolute;
+        left: 14px;
+        top: 12px;
+        width: 360px;
+        max-height: 70vh;
+        overflow: auto;
+        background: var(--glass);
+        border-radius: 12px;
+        padding: 12px;
+        z-index: 9998;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      #aiMessages {
+        flex: 1;
+        overflow: auto;
+        padding: 6px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.06);
+        min-height: 120px;
+        max-height: 420px;
+      }
+      .msg {
+        margin: 6px 0;
+        padding: 8px 10px;
+        border-radius: 10px;
+      }
+      .msg.user {
+        background: rgba(0, 255, 133, 0.12);
+        align-self: flex-end;
+        color: #001;
+      }
+      .msg.bot {
+        background: rgba(255, 255, 255, 0.04);
+        align-self: flex-start;
+        color: #e9fff1;
+      }
+      #aiInputRow {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      #miniMap {
+        position: absolute;
+        left: 12px;
+        bottom: 12px;
+        width: 220px;
+        height: 140px;
+        z-index: 9996;
+        border-radius: 10px;
+        overflow: hidden;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+        border: 1px solid rgba(255, 255, 255, 0.04);
+        background: rgba(0, 0, 0, 0.12);
+      }
+      #cameraBlur {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 9995;
+        transition: opacity 0.35s ease;
+        opacity: 0;
+        backdrop-filter: blur(3px);
+      }
+      /* small styles */
+      input[type="text"],
+      textarea {
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        padding: 8px;
+        color: #eafff0;
+        border-radius: 8px;
+        width: 100%;
+      }
+      label {
+        font-size: 13px;
+        color: #cfeee0;
+        display: block;
+        margin-bottom: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="cesiumContainer"></div>
+
+    <!-- Topbar: search + tour + lighting -->
+    <div class="topbar" role="toolbar" aria-label="أدوات">
+      <input
+        id="searchInput"
+        placeholder="ابحث برقم القطعة (ع/إنج) واضغط Enter"
+      />
+      <button id="btnToggleLabels">إخفاء/إظهار الدوائر</button>
+      <button id="btnTour">تشغيل الجولة</button>
+      <button id="btnStopTour" style="display: none">إيقاف الجولة</button>
+      <button id="btnGenerateRoads">Generate Roads</button>
+      <div
+        style="
+          border-left: 1px solid rgba(255, 255, 255, 0.04);
+          height: 28px;
+          margin: 0 8px;
+        "
+      ></div>
+      <button id="lightDay">☀ نهار</button>
+      <button id="lightSunset">🌅 غروب</button>
+      <button id="lightNight">🌙 ليل</button>
+    </div>
+
+    <!-- AI Chat panel (left) -->
+    <div id="aiChat" aria-live="polite" role="region">
+      <h3>مساعد ذكي (AI)</h3>
+      <div id="aiMessages" aria-atomic="true"></div>
+      <div id="aiInputRow">
+        <input
+          id="aiInput"
+          type="text"
+          placeholder="اسأل: أفضل 3 قطع / القطع الأرخص ..."
+        />
+        <button id="aiSend" class="pill">إرسال</button>
+      </div>
+      <div style="margin-top: 8px">
+        <label>OpenAI key (اختياري لتجربة GPT):</label>
+        <input id="openaiKey" type="text" placeholder="sk-..." />
+        <small style="color: #bfead0"
+          >لو وضعت مفتاح، سيُرسل النص إلى OpenAI للحصول على إجابات
+          متقدمة.</small
+        >
+      </div>
+    </div>
+
+    <!-- Side panel for parcel info -->
+    <div class="side" id="sidePanel" aria-hidden="true">
+      <h3>تفاصيل القطعة</h3>
+      <div class="row">
+        <div>الرقم:</div>
+        <div id="infoNum">—</div>
+      </div>
+      <div class="row">
+        <div>المساحة:</div>
+        <div id="infoArea">—</div>
+      </div>
+      <div class="row">
+        <div>الحالة:</div>
+        <div id="infoStatus">—</div>
+      </div>
+      <div class="row">
+        <div>تقييم AI:</div>
+        <div id="infoScore">—</div>
+      </div>
+
+      <div style="margin-top: 8px" class="control-row">
+        <button id="btnZoomTo" class="pill">الذهاب للقطعة</button>
+        <button id="btnNarrate" class="pill">تشغيل الراوي</button>
+        <button id="btnStopNarrate" class="pill" style="display: none">
+          إيقاف الراوي
+        </button>
+        <button id="btnHighlight" class="pill">تسليط ضوء</button>
+      </div>
+
+      <hr
+        style="
+          border: none;
+          border-top: 1px solid rgba(255, 255, 255, 0.04);
+          margin: 10px 0;
+        "
+      />
+      <label>Voice settings</label>
+      <select id="voiceSelect"></select>
+      <select id="voiceLang">
+        <option value="ar-EG">عربي (مصر)</option>
+        <option value="ar-SA">عربي (سعودي)</option>
+        <option value="en-US">English (US)</option>
+      </select>
+      <div style="margin-top: 8px" class="small">
+        يمكنك تبديل الراوي أو إيقافه في أي وقت.
+      </div>
+    </div>
+
+    <div id="centerOverlay">
+      <div class="big" id="centerBig">٠٠٠</div>
+      <div class="name" id="centerName">قطعة رقم ٠٠٠</div>
+    </div>
+
+    <div id="miniMap"></div>
+    <div id="cameraBlur"></div>
+
+    <script>
+      /****************************************************************
+       * Upgraded Aradeek — adds: AI Chat (local + optional OpenAI)   *
+       * Voice Narrator (Web Speech), Sunlight Simulation, 3D Roads  *
+       ****************************************************************/
+
+      Cesium.Ion.defaultAccessToken =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJkNDRlZjBjYy03ZGQxLTQwZDMtYjkxMC05NGQ2ZjdmMTMzODkiLCJpZCI6MzY1MDc5LCJpYXQiOjE3NjQ0MzQyMjF9.ena6OQXg4tPSBCcQVse3qDeBSiXTD52VNjWOAZ0oP5c"; // ضع توكن أيون لو عندك (اختياري)
+
+      // --- Viewer setup
+      const viewer = new Cesium.Viewer("cesiumContainer", {
+        baseLayerPicker: false,
+        geocoder: false,
+        timeline: false,
+        animation: false,
+        homeButton: true,
+        sceneModePicker: false,
+        navigationHelpButton: false,
+        fullscreenButton: true,
+        selectionIndicator: false,
+        infoBox: false,
+      });
+      viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#031016");
+      viewer.scene.globe.enableLighting = true;
+      try {
+        viewer.scene.postProcessStages.bloom.enabled = true;
+      } catch (e) {}
+
+      // mini map viewer
+      const mini = new Cesium.Viewer("miniMap", {
+        scene3DOnly: true,
+        animation: false,
+        timeline: false,
+        baseLayerPicker: false,
+        geocoder: false,
+        homeButton: false,
+        fullscreenButton: false,
+        navigationHelpButton: false,
+        sceneModePicker: false,
+        infoBox: false,
+        selectionIndicator: false,
+      });
+      mini.scene.globe.enableLighting = false;
+
+      // helpers
+      function toArabic(n) {
+        return String(n).replace(/\d/g, (d) => "١٢٣٤٥٦٧٨٩٠"[d]);
+      }
+      function arToEn(s) {
+        return String(s)
+          .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+          .replace(/[^\d]/g, "");
+      }
+
+      Cesium.GeoJsonDataSource.load("land_final.geojson", {
+        clampToGround: true,
+      }).then((ds) => {
+        viewer.dataSources.add(ds);
+      });
+      // state
+      let parcels = [],
+        labelsShown = true,
+        currentSelected = null;
+      let roadsEntities = [],
+        roadsLayerVisible = true;
+      let tour = { playing: false, idx: 0, timer: null };
+      let narratorEnabled = false,
+        narratorUtterance = null;
+
+      // voice setup
+      let synth = window.speechSynthesis;
+      const voiceSelect = document.getElementById("voiceSelect");
+      const voiceLang = document.getElementById("voiceLang");
+      let voices = [];
+
+      function populateVoices() {
+        voices = synth.getVoices();
+        voiceSelect.innerHTML = "";
+        voices.forEach((v, i) => {
+          const opt = document.createElement("option");
+          opt.value = i;
+          opt.textContent = `${v.name} — ${v.lang}`;
+          voiceSelect.appendChild(opt);
+        });
+      }
+      populateVoices();
+      if (speechSynthesis.onvoiceschanged !== undefined)
+        speechSynthesis.onvoiceschanged = populateVoices;
+
+      // gold canvas factory (reuse from previous)
+      function createGoldCanvas(num, size = 220) {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const c = canvas.getContext("2d");
+        c.clearRect(0, 0, size, size);
+        const grd = c.createLinearGradient(0, 0, 0, size);
+        grd.addColorStop(0, "#fff7d6");
+        grd.addColorStop(0.45, "#f1cd6a");
+        grd.addColorStop(1, "#b88724");
+        c.save();
+        c.shadowBlur = 20;
+        c.shadowColor = "rgba(0,0,0,0.45)";
+        c.beginPath();
+        c.arc(size / 2, size / 2, size * 0.42, 0, Math.PI * 2);
+        c.fillStyle = grd;
+        c.fill();
+        c.restore();
+        c.beginPath();
+        c.arc(size / 2, size / 2 - size * 0.08, size * 0.24, 0, Math.PI * 2);
+        c.fillStyle = "rgba(255,255,255,0.16)";
+        c.fill();
+        const txt = String(num);
+        const fontSize = txt.length <= 3 ? 64 : txt.length <= 4 ? 52 : 44;
+        c.fillStyle = "#fff";
+        c.font = `700 ${fontSize}px Tajawal, sans-serif`;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(toArabic(txt), size / 2, size / 2 + 6);
+        return canvas;
+      }
+
+      // load geojson (tries projects/<name>.geojson, <name>.geojson, lands.geojson)
+      async function fetchGeojsonTry(paths) {
+        for (const p of paths) {
+          try {
+            const r = await fetch(p);
+            if (!r.ok) continue;
+            return await r.json();
+          } catch (e) {}
+        }
+        throw new Error(
+          "لم أستطع تحميل GeoJSON — ضع الملف projects/<name>.geojson أو lands.geojson"
+        );
+      }
+
+      (async function init() {
+        const params = new URLSearchParams(location.search);
+        const project = params.get("project") || "land";
+        let gj;
+        try {
+          gj = await fetchGeojsonTry([
+            `projects/${project}.geojson`,
+            `${project}.geojson`,
+            `land.geojson`,
+          ]);
+        } catch (e) {
+          alert(e.message);
+          console.error(e);
+          return;
+        }
+
+        const ds = await Cesium.GeoJsonDataSource.load(gj, {
+          clampToGround: true,
+        });
+        await viewer.dataSources.add(ds);
+        const ds2 = await Cesium.GeoJsonDataSource.load(gj, {
+          clampToGround: true,
+        });
+        await mini.dataSources.add(ds2);
+
+        // process entities
+        const maybeId = [
+          "id",
+          "num",
+          "number",
+          "parcel",
+          "قطعة",
+          "رقم",
+          "parcelid",
+        ];
+        function detectField(props, cands) {
+          if (!props) return null;
+          const keys = Object.keys(props);
+          const norm = (k) =>
+            String(k)
+              .replace(/[^a-zA-Z0-9\u0600-\u06FF]/g, "")
+              .toLowerCase();
+          const nc = cands.map((x) => norm(x));
+          for (const k of keys) if (nc.includes(norm(k))) return k;
+          for (const k of keys) {
+            const v = props[k];
+            if (typeof v === "number" || /^\d+$/.test(String(v))) return k;
+          }
+          return null;
+        }
+
+        ds.entities.values.forEach((ent) => {
+          if (!ent.polygon) return;
+          const pos = ent.polygon.hierarchy.getValue().positions;
+          ent._center = Cesium.BoundingSphere.fromPoints(pos).center;
+          const props = ent.properties ? ent.properties.getValue() : {};
+          const idf = detectField(props, maybeId);
+          let num = "—";
+          if (idf && props[idf] !== undefined) num = props[idf];
+          else {
+            for (const k of Object.keys(props || {})) {
+              const v = props[k];
+              if (typeof v === "number" || /^\d+$/.test(String(v))) {
+                num = v;
+                break;
+              }
+            }
+          }
+          ent._num = num;
+          // compute area
+          try {
+            const coords = pos.map((p) => {
+              const c = Cesium.Cartographic.fromCartesian(p);
+              return [
+                Cesium.Math.toDegrees(c.longitude),
+                Cesium.Math.toDegrees(c.latitude),
+              ];
+            });
+            coords.push(coords[0]);
+            ent._area = Math.round(turf.area(turf.polygon([coords])));
+          } catch (e) {
+            ent._area = null;
+          }
+          ent._status = "متاح";
+          ent.polygon.material =
+            Cesium.Color.fromCssColorString("#00ff85").withAlpha(0.14);
+          ent.polygon.outline = true;
+          ent.polygon.outlineColor =
+            Cesium.Color.fromCssColorString("#00ff85").withAlpha(0.9);
+
+          ent.billboard = {
+            image: createGoldCanvas(ent._num, 260),
+            position: ent._center,
+            verticalOrigin: Cesium.VerticalOrigin.CENTER,
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Infinity,
+            scale: 1.05,
+            show: labelsShown,
+          };
+          parcels.push(ent);
+        });
+
+        // mini markers
+        ds2.entities.values.forEach((ent) => {
+          if (!ent.polygon) return;
+          const pos = ent.polygon.hierarchy.getValue().positions;
+          const center = Cesium.BoundingSphere.fromPoints(pos).center;
+          const carto = Cesium.Cartographic.fromCartesian(center);
+          const lon = Cesium.Math.toDegrees(carto.longitude),
+            lat = Cesium.Math.toDegrees(carto.latitude);
+          mini.entities.add({
+            position: Cesium.Cartesian3.fromDegrees(lon, lat),
+            point: {
+              pixelSize: 6,
+              color: Cesium.Color.fromCssColorString("#ffd97a"),
+            },
+          });
+        });
+
+        // initial camera
+        const allPos = [];
+        ds.entities.values.forEach((e) => {
+          if (e.polygon)
+            allPos.push(...e.polygon.hierarchy.getValue().positions);
+        });
+        if (allPos.length) {
+          const sphere = Cesium.BoundingSphere.fromPoints(allPos);
+          viewer.camera.flyToBoundingSphere(sphere, {
+            duration: 1.2,
+            offset: new Cesium.HeadingPitchRange(0, -1.2, sphere.radius * 2),
+          });
+          mini.camera.setView({ destination: sphere.center });
+        }
+
+        // click and hover handlers
+        const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+        handler.setInputAction(function (click) {
+          const picked = viewer.scene.pick(click.position);
+          if (picked && picked.id && picked.id._num !== undefined)
+            focusParcel(picked.id);
+        }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+        handler.setInputAction(function (mo) {
+          const picked = viewer.scene.pick(mo.endPosition);
+          parcels.forEach((p) => {
+            if (p.billboard) p.billboard.scale = 1.0;
+          });
+          if (picked && picked.id && picked.id._num !== undefined) {
+            if (picked.id.billboard) picked.id.billboard.scale = 1.16;
+          }
+        }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+
+        // pulsing labels
+        viewer.clock.onTick.addEventListener(() => {
+          const t = Date.now() / 900;
+          parcels.forEach((p, i) => {
+            if (p.billboard) p.billboard.scale = 0.98 + Math.sin(t + i) * 0.04;
+          });
+        });
+      })().catch((e) => {
+        console.error(e);
+        alert("خطأ أثناء التحميل: " + e.message);
+      });
+
+      // --- Focus / highlight / narrator
+      function focusParcel(ent) {
+        currentSelected = ent;
+        // camera
+        const c = Cesium.Cartographic.fromCartesian(ent._center);
+        const lon = Cesium.Math.toDegrees(c.longitude),
+          lat = Cesium.Math.toDegrees(c.latitude);
+        flyToParcel({ center: ent._center, lon, lat });
+        // overlay
+        document.getElementById("centerBig").textContent = toArabic(ent._num);
+        document.getElementById("centerName").textContent =
+          "قطعة رقم " + toArabic(ent._num);
+        const ov = document.getElementById("centerOverlay");
+        ov.classList.add("show");
+        setTimeout(() => ov.classList.remove("show"), 4500);
+        // side
+        document.getElementById("infoNum").textContent = ent._num;
+        document.getElementById("infoArea").textContent = ent._area
+          ? ent._area + " م²"
+          : "—";
+        document.getElementById("infoStatus").textContent = ent._status || "—";
+        document.getElementById("infoScore").textContent = computeAIScore(ent);
+        // narrator
+        if (narratorEnabled) speakParcel(ent);
+        // highlight visual
+        highlightParcel(ent);
+      }
+
+      function flyToParcel(obj) {
+        const center = obj.center || obj._center || obj;
+        const dest = new Cesium.Cartesian3(center.x, center.y, center.z + 300);
+        showCameraBlur(true);
+        viewer.camera
+          .flyTo({
+            destination: dest,
+            orientation: {
+              heading: Cesium.Math.toRadians(0),
+              pitch: Cesium.Math.toRadians(-60),
+              roll: 0,
+            },
+            duration: 1.6,
+            easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+          })
+          .then(() => showCameraBlur(false));
+      }
+
+      function highlightParcel(ent) {
+        parcels.forEach((p) => {
+          try {
+            if (p === ent) {
+              if (!p._orig) p._orig = p.polygon.material;
+              p.polygon.material =
+                Cesium.Color.fromCssColorString("#ffd97a").withAlpha(0.35);
+              if (p.billboard) p.billboard.scale = 1.38;
+            } else {
+              if (!p._dim) p._dim = p.polygon.material;
+              p.polygon.material =
+                Cesium.Color.fromCssColorString("#000000").withAlpha(0.06);
+              if (p.billboard) p.billboard.scale = 0.86;
+            }
+          } catch (e) {}
+        });
+        clearTimeout(highlightParcel._t);
+        highlightParcel._t = setTimeout(() => {
+          parcels.forEach((p) => {
+            if (p._orig) p.polygon.material = p._orig;
+            if (p._dim) p.polygon.material = p._dim;
+            if (p.billboard) p.billboard.scale = 1.0;
+          });
+        }, 6000);
+      }
+
+      function computeAIScore(ent) {
+        if (!ent || !ent._area) return "—";
+        let score = 30 + Math.min(50, Math.round(ent._area / 50));
+        if (
+          String(ent._status).toLowerCase().includes("مباع") ||
+          String(ent._status).toLowerCase().includes("sold")
+        )
+          score -= 40;
+        if (score <= 40) return "Good";
+        if (score <= 70) return "Very Good";
+        return "Excellent";
+      }
+
+      // --- narrator (Web Speech API)
+      function speakParcel(ent) {
+        try {
+          if (!("speechSynthesis" in window)) return;
+          const txt = `قطعة رقم ${ent._num}. المساحة ${
+            ent._area ? ent._area + " متر مربع." : "غير متوفرة."
+          } الحالة ${ent._status || "—"}.`;
+          const u = new SpeechSynthesisUtterance(txt);
+          const vIndex =
+            parseInt(document.getElementById("voiceSelect").value || "0", 10) ||
+            0;
+          const lang = document.getElementById("voiceLang").value || "ar-EG";
+          voices = speechSynthesis.getVoices();
+          if (voices[vIndex]) {
+            u.voice = voices[vIndex];
+          }
+          u.lang = lang;
+          u.rate = 0.95;
+          u.pitch = 1.0;
+          speechSynthesis.cancel();
+          speechSynthesis.speak(u);
+          narratorUtterance = u;
+          document.getElementById("btnStopNarrate").style.display =
+            "inline-block";
+        } catch (e) {
+          console.error(e);
+        }
+      }
+
+      document.getElementById("btnNarrate").addEventListener("click", () => {
+        narratorEnabled = true;
+        if (currentSelected) speakParcel(currentSelected);
+      });
+      document
+        .getElementById("btnStopNarrate")
+        .addEventListener("click", () => {
+          narratorEnabled = false;
+          speechSynthesis.cancel();
+          document.getElementById("btnStopNarrate").style.display = "none";
+        });
+
+      // voice select already populated earlier; if not, repopulate
+      if (speechSynthesis && speechSynthesis.onvoiceschanged === undefined)
+        populateVoices();
+
+      // camera blur overlay
+      function showCameraBlur(on) {
+        document.getElementById("cameraBlur").style.opacity = on ? 0.07 : 0;
+      }
+
+      // --- AI Chat (local rule-based + optional OpenAI)
+      const aiMessages = document.getElementById("aiMessages");
+      function addMessage(text, who = "bot") {
+        const d = document.createElement("div");
+        d.className = "msg " + (who === "user" ? "user" : "bot");
+        d.textContent = text;
+        aiMessages.appendChild(d);
+        aiMessages.scrollTop = aiMessages.scrollHeight;
+      }
+
+      document.getElementById("aiSend").addEventListener("click", onSendAI);
+      document
+        .getElementById("aiInput")
+        .addEventListener("keydown", function (e) {
+          if (e.key === "Enter") onSendAI();
+        });
+
+      async function onSendAI() {
+        const txt = document.getElementById("aiInput").value.trim();
+        if (!txt) return;
+        addMessage(txt, "user");
+        document.getElementById("aiInput").value = "";
+        // local rule-based answers
+        const low = txt.toLowerCase();
+        // if OpenAI key present and user wants advanced, we will call OpenAI
+        const key = document.getElementById("openaiKey").value.trim();
+        if (key.length > 10) {
+          // call OpenAI (example using chat completions)
+          try {
+            addMessage("جاري الاتصال بـ OpenAI للحصول على إجابة..."); // provisional
+            const prompt = `You are an Arabic-language assistant for a real-estate map. The user asked: "${txt}". The parcels data: provide a short Arabic answer using parcel indexes and areas. If asked for "top 3", compute using area.`;
+            // NOTE: user must use their own key — this code demonstrates how to call; CORS may block direct calls from browser to OpenAI.
+            const resp = await fetch(
+              "https://api.openai.com/v1/chat/completions",
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: "Bearer " + key,
+                },
+                body: JSON.stringify({
+                  model: "gpt-4o-mini", // example, change as desired
+                  messages: [
+                    { role: "system", content: "You are a helpful assistant." },
+                    { role: "user", content: prompt },
+                  ],
+                  temperature: 0.2,
+                  max_tokens: 400,
+                }),
+              }
+            );
+            const j = await resp.json();
+            const ans =
+              j.choices && j.choices[0] && j.choices[0].message
+                ? j.choices[0].message.content
+                : "مشكلة في استرجاع الإجابة";
+            addMessage(ans, "bot");
+            return;
+          } catch (e) {
+            console.error(e);
+            addMessage("فشل الاتصال بـ OpenAI — سأستخدم الذكاء المحلي.", "bot");
+          }
+        }
+
+        // local AI heuristics:
+        if (
+          low.includes("أفضل") ||
+          low.includes("top") ||
+          low.includes("top 3") ||
+          low.includes("افضل")
+        ) {
+          // top by area
+          const sorted = parcels
+            .slice()
+            .filter((p) => p._area)
+            .sort((a, b) => b._area - a._area)
+            .slice(0, 3);
+          if (sorted.length === 0) {
+            addMessage("لا توجد بيانات كافية لحساب الأفضل.", "bot");
+            return;
+          }
+          const out = sorted
+            .map((p, i) => `${i + 1}. قطعة ${p._num} — ${p._area} م²`)
+            .join("\n");
+          addMessage("أفضل 3 قطع حسب المساحة:\n" + out, "bot");
+          return;
+        }
+        if (
+          low.includes("أرخص") ||
+          low.includes("ارخص") ||
+          low.includes("رخيص")
+        ) {
+          // need price data — fallback to smallest area
+          const sorted = parcels
+            .slice()
+            .filter((p) => p._area)
+            .sort((a, b) => a._area - b._area)
+            .slice(0, 5);
+          if (sorted.length === 0) {
+            addMessage("لا توجد بيانات للأسعار أو المساحات.", "bot");
+            return;
+          }
+          const out = sorted
+            .map((p) => `قطعة ${p._num} — ${p._area} م²`)
+            .join("\n");
+          addMessage("القطع الأصغر (قد تكون الأرخص):\n" + out, "bot");
+          return;
+        }
+        if (
+          low.includes("قريب") ||
+          low.includes("أقرب") ||
+          low.includes("اقرب")
+        ) {
+          // find nearest to center of viewport
+          const camPos = viewer.camera.positionWC;
+          let minD = Infinity,
+            best = null;
+          parcels.forEach((p) => {
+            try {
+              const d = Cesium.Cartesian3.distance(camPos, p._center);
+              if (d < minD) {
+                minD = d;
+                best = p;
+              }
+            } catch (e) {}
+          });
+          if (best)
+            addMessage(
+              `أقرب قطعة للكاميرا الآن: قطعة ${best._num} — ${
+                best._area ? best._area + " م²" : "مساحة غير معروفة"
+              }`,
+              "bot"
+            );
+          else addMessage("لا أستطيع تحديد أقرب قطعة الآن.", "bot");
+          return;
+        }
+        if (
+          low.includes("ازاي") ||
+          low.includes("كيف") ||
+          low.includes("إزاي")
+        ) {
+          addMessage(
+            'سؤال عام — أكتب مثلاً: "أفضل 3 قطع" أو "القطع الأرخص" أو "اعرض القطعة 25".',
+            "bot"
+          );
+          return;
+        }
+        // fallback generic:
+        addMessage(
+          'معذرة — لم أفهم المطلوب جيدًا. اسأل مثلاً: "أفضل 3 قطع" أو "القطع الأرخص" أو "هل القطعة 25 موجودة؟".',
+          "bot"
+        );
+      }
+
+      // --- search
+      document
+        .getElementById("searchInput")
+        .addEventListener("keydown", function (e) {
+          if (e.key !== "Enter") return;
+          const qRaw = this.value.trim();
+          if (!qRaw) return;
+          const q = arToEn(qRaw) || qRaw;
+          const found = parcels.find(
+            (p) => String(p._num) === String(q) || String(p._num) === qRaw
+          );
+          if (!found) {
+            alert("القطعة غير موجودة");
+            return;
+          }
+          focusParcel(found);
+        });
+
+      // --- tour
+      document.getElementById("btnTour").addEventListener("click", () => {
+        startTour();
+        document.getElementById("btnTour").style.display = "none";
+        document.getElementById("btnStopTour").style.display = "inline-block";
+      });
+      document.getElementById("btnStopTour").addEventListener("click", () => {
+        stopTour();
+        document.getElementById("btnTour").style.display = "inline-block";
+        document.getElementById("btnStopTour").style.display = "none";
+      });
+
+      function startTour() {
+        if (tour.playing) return;
+        tour.playing = true;
+        tour.idx = 0;
+        (function step() {
+          if (!tour.playing) return;
+          if (parcels.length === 0) return stopTour();
+          const p = parcels[tour.idx % parcels.length];
+          focusParcel(p);
+          tour.idx++;
+          tour.timer = setTimeout(step, 2600);
+        })();
+      }
+      function stopTour() {
+        tour.playing = false;
+        clearTimeout(tour.timer);
+      }
+
+      // toggle labels
+      document
+        .getElementById("btnToggleLabels")
+        .addEventListener("click", () => {
+          labelsShown = !labelsShown;
+          parcels.forEach((p) => {
+            if (p.billboard) p.billboard.show = labelsShown;
+          });
+        });
+
+      // zoom to / highlight
+      document.getElementById("btnZoomTo").addEventListener("click", () => {
+        if (currentSelected) flyToParcel({ center: currentSelected._center });
+      });
+      document.getElementById("btnHighlight").addEventListener("click", () => {
+        if (currentSelected) highlightParcel(currentSelected);
+      });
+
+      // --- Lighting control (day / sunset / night)
+      document.getElementById("lightDay").addEventListener("click", () => {
+        setTimeOfDay("day");
+      });
+      document.getElementById("lightSunset").addEventListener("click", () => {
+        setTimeOfDay("sunset");
+      });
+      document.getElementById("lightNight").addEventListener("click", () => {
+        setTimeOfDay("night");
+      });
+
+      function setTimeOfDay(mode) {
+        const now = new Date();
+        let d;
+        if (mode === "day") {
+          d = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate(),
+            11,
+            0,
+            0
+          );
+          viewer.scene.globe.enableLighting = true;
+          try {
+            viewer.scene.postProcessStages.bloom.enabled = false;
+          } catch (e) {}
+        } else if (mode === "sunset") {
+          d = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate(),
+            17,
+            30,
+            0
+          );
+          viewer.scene.globe.enableLighting = true;
+          try {
+            viewer.scene.postProcessStages.bloom.enabled = true;
+            viewer.scene.postProcessStages.bloom.threshold = 0.9;
+          } catch (e) {}
+        } else {
+          d = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate(),
+            21,
+            30,
+            0
+          );
+          viewer.scene.globe.enableLighting = false;
+          try {
+            viewer.scene.postProcessStages.bloom.enabled = false;
+          } catch (e) {}
+        }
+        const jd = Cesium.JulianDate.fromDate(d);
+        viewer.clock.currentTime = jd;
+        viewer.clock.multiplier = 1; // set time for sun pos
+      }
+
+      // --- Generate 3D roads (basic algorithm: connect centroids sorted by lon into polylines, smooth with turf)
+      document
+        .getElementById("btnGenerateRoads")
+        .addEventListener("click", () => {
+          generateRoads();
+        });
+
+      function clearRoads() {
+        roadsEntities.forEach((re) => viewer.entities.remove(re));
+        roadsEntities = [];
+      }
+
+      function generateRoads() {
+        clearRoads();
+        if (parcels.length < 3) {
+          alert("عدد القطع قليل لإنشاء طرق.");
+          return;
+        }
+        // compute centroids array of [lon,lat]
+        const pts = parcels.map((p) => {
+          const c = Cesium.Cartographic.fromCartesian(p._center);
+          return {
+            num: p._num,
+            lon: Cesium.Math.toDegrees(c.longitude),
+            lat: Cesium.Math.toDegrees(c.latitude),
+            ent: p,
+          };
+        });
+        // simple grouping: sort by longitude, split into lanes of 15, connect sequentially
+        pts.sort((a, b) => a.lon - b.lon);
+        const chunk = 15;
+        for (let i = 0; i < pts.length; i += chunk) {
+          const group = pts.slice(i, i + chunk);
+          if (group.length < 2) continue;
+          // build LineString coords
+          const coords = group.map((g) => [g.lon, g.lat]);
+          // smooth with turf.bezierSpline
+          let ls = turf.lineString(coords);
+          try {
+            ls = turf.bezierSpline(ls, { sharpness: 0.85 });
+          } catch (e) {}
+          // create corridor entity
+          const pathCoords = ls.geometry.coordinates;
+          // convert to Cesium positions
+          const positions = [];
+          pathCoords.forEach((cg) =>
+            positions.push(Cesium.Cartesian3.fromDegrees(cg[0], cg[1], 1.5))
+          );
+          const corridor = viewer.entities.add({
+            polyline: {
+              positions: positions,
+              width: 14,
+              material: new Cesium.PolylineGlowMaterialProperty({
+                color:
+                  Cesium.Color.fromCssColorString("#1a1a1a").withAlpha(0.98),
+              }),
+            },
+          });
+          roadsEntities.push(corridor);
+          // add asphalt surface as corridor (thick polygon)
+          const roadSurface = viewer.entities.add({
+            corridor: {
+              positions: positions,
+              width: 40,
+              material: new Cesium.ImageMaterialProperty({
+                image: generateAsphaltTexture(),
+                repeat: new Cesium.Cartesian2(1.0, 1.0),
+              }),
+            },
+          });
+          roadsEntities.push(roadSurface);
+          // add center line
+          const centerLine = viewer.entities.add({
+            polyline: {
+              positions: positions,
+              width: 2,
+              material:
+                Cesium.Color.fromCssColorString("#ffffff").withAlpha(0.9),
+            },
+          });
+          roadsEntities.push(centerLine);
+        }
+        alert("تم توليد الطرق التقريبية.");
+      }
+
+      // create small procedural asphalt texture (canvas)
+      function generateAsphaltTexture() {
+        const c = document.createElement("canvas");
+        c.width = 512;
+        c.height = 512;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#1a1a1a";
+        ctx.fillRect(0, 0, 512, 512);
+        // add noise
+        for (let i = 0; i < 3000; i++) {
+          const x = Math.random() * 512,
+            y = Math.random() * 512,
+            w = Math.random() * 2,
+            h = Math.random() * 2;
+          ctx.fillStyle = `rgba(255,255,255,${(Math.random() * 0.06).toFixed(
+            3
+          )})`;
+          ctx.fillRect(x, y, w, h);
+        }
+        return c.toDataURL("image/png");
+      }
+
+      // --- Roads layer toggle (you can expand)
+      // (not added to UI to keep UI small; can extend easily)
+
+      // --- small expose for debugging
+      window.Aradeek = {
+        parcels,
+        focusParcel,
+        generateRoads,
+        clearRoads,
+        startTour,
+        stopTour,
+      };
+    </script>
+  </body>
+</html>
